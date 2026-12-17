@@ -13,6 +13,7 @@ use Flow\Bridge\Symfony\PostgreSqlBundle\Tests\Integration\KernelTestCase;
 use LogicException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RequiresFunction;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Bundle\WebProfilerBundle\WebProfilerBundle;
@@ -72,6 +73,25 @@ final class FlowPostgreSqlProfilerTest extends KernelTestCase
         static::assertFalse($query['failed']);
         static::assertSame('default', $query['connection']);
         static::assertNotNull($query['caller']);
+    }
+
+    #[RequiresFunction('pg_set_chunked_rows_size')]
+    public function test_stream_is_recorded_during_http_request(): void
+    {
+        [$kernel, $token] = $this->runQueryRequest('/stream-query', 'runStream');
+
+        /** @var Profiler $profiler */
+        $profiler = $kernel->getContainer()->get('profiler');
+        $profile = $profiler->loadProfile($token);
+        static::assertNotNull($profile);
+        $collector = $profile->getCollector('flow_postgresql');
+        static::assertInstanceOf(FlowPostgreSqlDataCollector::class, $collector);
+
+        static::assertSame(1, $collector->getQueryCount());
+        $query = $collector->getQueries()['default'][0];
+        static::assertStringContainsString('VALUES (1), (2), (3)', $query['statement']);
+        static::assertSame(2, $query['returnedRows']);
+        static::assertFalse($query['failed']);
     }
 
     public function test_failed_query_is_recorded_during_http_request(): void
